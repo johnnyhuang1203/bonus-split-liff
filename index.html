@@ -104,6 +104,7 @@
       <div class="rline"><span class="k"><span class="tag-a">a</span><span id="lbl_a">自己</span></span><span class="v" id="o_a"></span></div>
       <div class="rline"><span class="k"><span class="tag-b">b</span><span id="lbl_b"></span>（當月合計）</span><span class="v" id="o_b"></span></div>
       <div class="rline"><span class="k"><span class="tag-c">c</span><span id="lbl_c"></span>（當月合計）</span><span class="v" id="o_c"></span></div>
+      <div class="rline" id="row_kgi" style="display:none"><span class="k"><span class="tag-a" style="background:#E6EDF6;color:#002B5C">凱</span>凱銀合作（TEAM，當月合計）</span><span class="v" id="o_kgi"></span></div>
     </div>
     <div class="card">
       <h2><span class="dot"></span>本月總獎金</h2>
@@ -133,6 +134,7 @@
       <div class="rline"><span class="k" id="k_pay1">① 撥給經理（含代轉 c）</span><span class="v" id="o_pay1"></span></div>
       <div class="rline"><span class="k" id="k_pay2">② 經理轉付外部</span><span class="v" id="o_pay2"></span></div>
       <div class="rline"><span class="k" id="k_net3">③ 經理淨留存</span><span class="v" id="o_net3"></span></div>
+      <div class="rline" id="row_kgs" style="display:none"><span class="k">凱銀合作區塊稅後（依手收比例，分潤見 TEAM 程式）</span><span class="v" id="o_kgs"></span></div>
       <div class="msg" id="advice" style="display:block"></div>
     </div>
     <div class="field" style="margin-top:4px"><label>傳送模型（理專比較後挑一種；僅影響下方傳送，不改月報採用模型）</label>
@@ -293,7 +295,7 @@ const SEED     = {"gz":[{"n":"梁憶慈","g":"特別組","w":"夙君"},{"n":"方
 
 /* ====== 計算 ====== */
 function bracket(e){if(e<=0)return 0;if(e<=200000)return .35;if(e<=400000)return .40;if(e<=600000)return .45;return .50;}
-function calc(inp){
+function calc3(inp){
   const {salary,months,mult,a,b,c,tax,disc,deferred,duty0,model,who}=inp;
   const avg=salary*months/12,dCalc=avg*mult,d=(duty0!=null&&duty0!==''&&!isNaN(Number(duty0)))?Number(duty0):dCalc,duty=d+deferred,total=a+b+c,e=total-duty;
   const rate=bracket(e),base=Math.max(0,e*rate)*(1-disc)*(1-tax); // 稅後總獎金（總數都過折扣 0.1）
@@ -323,6 +325,27 @@ function calc(inp){
 const fmt=n=>{if(!isFinite(n))n=0;return Math.round(n).toLocaleString('en-US');};
 const pct=n=>(n*100).toFixed(0)+'%';
 const $=id=>document.getElementById(id);
+
+/* 凱銀合作區塊併入：所有手收合併扣一次責任額，凱銀區塊依手收比例分稅後獎金，其餘依原模型比例分給 a/b/c */
+function calc(inp){
+  const r=calc3(inp),kg=Math.max(0,Number(inp.kgi)||0);
+  if(!kg)return Object.assign(r,{kgi:0,kgShare:0,base3:r.base,total3:r.total});
+  const {a,b,c,tax,disc}=inp,total3=a+b+c,totalAll=total3+kg,e=totalAll-r.duty,rate=bracket(e);
+  const baseAll=Math.max(0,e*rate)*(1-disc)*(1-tax),kgShare=totalAll>0?baseAll*kg/totalAll:0,base3=baseAll-kgShare;
+  const models={};Object.keys(r.models).forEach(k=>{const v=r.models[k],sm=v[0]+v[1]+v[2];
+    models[k]=sm>0?v.map(x=>x*base3/sm):(total3>0?[a,b,c].map(x=>base3*x/total3):[0,0,0]);});
+  const rec=(models[inp.model]||models.auto).slice(),pay1=rec[1]+rec[2],pay2=rec[2];
+  return Object.assign(r,{total:totalAll,total3,e,rate,afterTax:baseAll,base:baseAll,models,rec,pay1,pay2,net3:pay1-pay2,aKeep:rec[0],kgi:kg,kgShare,base3});
+}
+/* 讀取兩隊凱銀合作手收（凱銀介紹＋介紹給凱銀），只讀 */
+async function loadKGI(){
+  DB.kgi=DB.kgi||{};
+  await Promise.all(Object.keys(KGI_SYNC).map(async who=>{try{
+    const r=await fetch(KGI_SYNC[who].replace('src.json','db.json'),{cache:'no-store'});const j=r.ok?await r.json():null;const o={};
+    (j&&j.md?Object.values(j.md):[]).filter(Boolean).forEach(x=>{const m=String(x.m);o[m]=o[m]||{K:0,F:0};if(x.d==='out')o[m].F+=Number(x.f)||0;else o[m].K+=Number(x.f)||0;});
+    DB.kgi[who]=o;}catch(e){}}));
+}
+function kgiOf(who,month){const o=((DB.kgi||{})[who]||{})[String(month)];return o?(o.K+o.F):0;}
 
 /* ====== 資料狀態 ====== */
 let DB={gz:[],md:[],people:{},monthParams:[],tax:0.2,model:'auto',raw:null};
@@ -381,7 +404,7 @@ function renderCalc(){
   $('k_pay2').textContent='② '+who+' 轉付 '+p.c組別;
   $('k_net3').textContent='③ '+who+' 淨留存';
   $('o_a').textContent=fmt(a);$('o_b').textContent=fmt(b);$('o_c').textContent=fmt(c);
-  const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a,b,c,tax:DB.tax,disc,deferred:def,duty0:p.責任額,model:DB.model,who:who});
+  const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a,b,c,tax:DB.tax,disc,deferred:def,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
   $('o_d').textContent=fmt(r.d);$('o_duty').textContent=fmt(r.duty);$('o_total').textContent=fmt(r.total);
   $('o_e').textContent=fmt(r.e);$('o_rate').textContent=pct(r.rate);$('o_aftertax').textContent=fmt(r.afterTax);
   const selfLab=who+'自扛（特別組不抵扣）';
@@ -395,6 +418,7 @@ function renderCalc(){
   const tot=r.rec[0]+r.rec[1]+r.rec[2];const bar=$('bar');bar.innerHTML='';
   [['seg-a',r.rec[0]],['seg-b',r.rec[1]],['seg-c',r.rec[2]]].forEach(([cls,val])=>{const w=tot>0?val/tot*100:0;const s=document.createElement('span');s.className=cls;s.style.width=w+'%';if(w>12)s.textContent=Math.round(w)+'%';bar.appendChild(s);});
   $('o_recb').textContent=fmt(r.rec[1]);$('o_recc').textContent=fmt(r.rec[2]);
+  $('row_kgi').style.display=r.kgi?'flex':'none';$('o_kgi').textContent=fmt(r.kgi);$('row_kgs').style.display=r.kgi?'flex':'none';$('o_kgs').textContent=fmt(r.kgShare);
   $('o_pay1').textContent=fmt(r.pay1);$('o_pay2').textContent=fmt(r.pay2);$('o_net3').textContent=fmt(r.net3);
   const adv=$('advice');adv.className='msg '+(r.warn?'err':'ok');adv.textContent=r.advice;
   window.__last={who,month,a,b,c,r,bLab:p.b組別,cLab:p.c組別,disc,tax:DB.tax,model:DB.model,modelLabels:Object.fromEntries(MLAB),modelLab:((MLAB.find(x=>x[0]===DB.model)||['',DB.model])[1])};
@@ -591,7 +615,7 @@ function renderReport(){
     months.forEach(month=>{
       const b=agg(month,p.b組別,who),c=agg(month,p.c組別,who);const mp=monthParam(who,month);
       if(b===0&&c===0&&mp.手收a===0)return;
-      const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a:mp.手收a,b,c,tax:DB.tax,disc:mp.折扣,deferred:mp.遞延,duty0:p.責任額,model:DB.model,who:who});
+      const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a:mp.手收a,b,c,tax:DB.tax,disc:mp.折扣,deferred:mp.遞延,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
       const tr=document.createElement('tr');tr.innerHTML=`<td>${who}</td><td>${month}</td><td class="num">${fmt(mp.手收a)}</td><td class="num">${fmt(b)}</td><td class="num">${fmt(c)}</td><td class="num">${fmt(r.afterTax)}</td><td class="num">${fmt(r.net3)}</td>`;tb.appendChild(tr);
     });
   });
@@ -604,7 +628,7 @@ function renderHist(){
   Object.keys(DB.people).forEach(who=>{const p=DB.people[who];
     months.forEach(month=>{const b=agg(month,p.b組別,who),c=agg(month,p.c組別,who);const mp=monthParam(who,month);
       if(b===0&&c===0&&(mp.手收a||0)===0)return;
-      const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a:mp.手收a,b,c,tax:DB.tax,disc:mp.折扣,deferred:mp.遞延,duty0:p.責任額,model:DB.model,who:who});
+      const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a:mp.手收a,b,c,tax:DB.tax,disc:mp.折扣,deferred:mp.遞延,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
       newTotal+=r.afterTax;});});
   $('ov_old').textContent=fmt(OLD.recTotal);
   $('ov_oldfee').textContent=fmt(OLD.feeTotal);
@@ -623,7 +647,7 @@ function syncKGI(){
   if(!DB.raw)return;clearTimeout(_kgiT);
   _kgiT=setTimeout(()=>{Object.keys(KGI_SYNC).forEach(who=>{const p=DB.people[who];if(!p)return;
     const ms=[...new Set(DB.md.filter(m=>m.掛單人===who).map(m=>String(m.月份)).concat(DB.monthParams.filter(x=>x.掛單人===who).map(x=>String(x.月份))))].filter(m=>m>='202608').sort();
-    const months={};ms.forEach(m=>{const mp=monthParam(who,m);months[m]={t:Math.round((Number(mp.手收a)||0)+agg(m,p.b組別,who)+agg(m,p.c組別,who)),disc:Number(mp.折扣)||0,def:Number(mp.遞延)||0};});
+    const months={};ms.forEach(m=>{const mp=monthParam(who,m);const _d=(p.責任額!=null&&p.責任額!==''&&!isNaN(Number(p.責任額)))?Number(p.責任額):p.月薪*p.月數/12*p.倍數;months[m]={t:Math.round((Number(mp.手收a)||0)+agg(m,p.b組別,who)+agg(m,p.c組別,who)),disc:Number(mp.折扣)||0,def:Number(mp.遞延)||0,d:Math.round(_d)};});
     const key=JSON.stringify(months);if(_kgiLast[who]===key)return;
     fetch(KGI_SYNC[who],{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({months,at:Date.now()})}).then(r=>{if(r.ok)_kgiLast[who]=key;}).catch(()=>{});
   });},800);
@@ -732,6 +756,7 @@ function buildMessagePlain(mk){const L=window.__last;if(!L)return'';const r=L.r;
     `────────────`,
     `總手收　${fmt(r.total)}（落點 ${pct(r.rate)}）`,
     `稅後總獎金　${fmt(r.afterTax)}`,
+    ...(r.kgi?[`（含凱銀合作 ${fmt(r.kgi)}，該區塊稅後 ${fmt(r.kgShare)}）`]:[]),
     ``,
     `分配　採用模型：${M.lab}`,
     `・${L.who}自己　${fmt(M.rec[0])}`,
@@ -754,6 +779,7 @@ function buildMessageCalc(mk){const L=window.__last;if(!L)return'';const r=L.r;c
     `　${L.who}自己　${fmt(L.a)}`,
     `　${L.bLab}　${fmt(L.b)}`,
     `　${L.cLab}　${fmt(L.c)}`,
+    ...(r.kgi?[`　凱銀合作（TEAM）　${fmt(r.kgi)}`]:[]),
     `　總手收　${fmt(r.total)}`
   ];
   const detail=wantDetail()?[''].concat(buildDetailSection(L)):[];
@@ -766,6 +792,7 @@ function buildMessageCalc(mk){const L=window.__last;if(!L)return'';const r=L.r;c
     `　落點比例　${pct(r.rate)}（依淨業績級距）`,
     `　稅後總獎金 ＝ ${taxExpr}`,
     `　　＝ ${fmt(r.afterTax)}`,
+    ...(r.kgi?[`　凱銀合作區塊 ＝ ${fmt(r.afterTax)} × ${fmt(r.kgi)} ÷ ${fmt(r.total)} ＝ ${fmt(r.kgShare)}`,`　其餘 ${fmt(r.base3)} 依下列模型分配`]:[]),
     ``,
     `〔分配：${M.lab}〕`,
     `　${L.who}自己　${fmt(M.rec[0])}`,
@@ -836,6 +863,7 @@ async function init(){
   buildTabs();
   const st=$('status'); st.textContent='載入資料中…';
   const res=await refresh();
+  await loadKGI();
   if(res.ok){st.textContent='☁️ 已同步雲端資料（多裝置即時同步）';$('foot').textContent='資料即時存讀雲端；任何裝置新增手收／客戶都會同步。';}
   else{st.textContent='⚠️ 雲端暫時連不上，改用內建快照';$('foot').textContent='目前為離線快照，恢復連線後會自動同步；此時新增仍會嘗試寫入雲端。';}
   renderAll();
