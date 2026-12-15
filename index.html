@@ -616,6 +616,18 @@ function renderHist(){
   const wb=$('hist_who');wb.innerHTML='';
   OLD.byWho.forEach(([w,n,f,rec])=>{wb.insertAdjacentHTML('beforeend',`<tr><td>${w}</td><td class="num">${n}</td><td class="num">${fmt(f)}</td><td class="num">${fmt(rec)}</td></tr>`);});
 }
+/* ====== 凱銀合作分潤：把各理專每月總手收（a＋b＋c）推到 TEAM 資料庫，只推總數 ====== */
+const KGI_SYNC={'書敏':'https://kgi-team1-default-rtdb.firebaseio.com/src.json','夙君':'https://kgi-team2-default-rtdb.firebaseio.com/src.json'};
+let _kgiT=null;const _kgiLast={};
+function syncKGI(){
+  if(!DB.raw)return;clearTimeout(_kgiT);
+  _kgiT=setTimeout(()=>{Object.keys(KGI_SYNC).forEach(who=>{const p=DB.people[who];if(!p)return;
+    const ms=[...new Set(DB.md.filter(m=>m.掛單人===who).map(m=>String(m.月份)).concat(DB.monthParams.filter(x=>x.掛單人===who).map(x=>String(x.月份))))].filter(m=>m>='202608').sort();
+    const months={};ms.forEach(m=>{const mp=monthParam(who,m);months[m]={t:Math.round((Number(mp.手收a)||0)+agg(m,p.b組別,who)+agg(m,p.c組別,who)),disc:Number(mp.折扣)||0,def:Number(mp.遞延)||0};});
+    const key=JSON.stringify(months);if(_kgiLast[who]===key)return;
+    fetch(KGI_SYNC[who],{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({months,at:Date.now()})}).then(r=>{if(r.ok)_kgiLast[who]=key;}).catch(()=>{});
+  });},800);
+}
 function renderAll(){
   const whos=Object.keys(DB.people);
   fillSelect($('c_who'),whos,$('c_who').value||whos[0]);
@@ -623,7 +635,7 @@ function renderAll(){
   fillSelect($('c_month'),_ms,($('c_month').value&&_ms.includes($('c_month').value))?$('c_month').value:_cur);
   fillSelect($('nc_grp'),['夙君託管客戶','書敏託管客戶','特別組']);
   fillSelect($('nc_who'),whos);
-  renderCustomers();renderDetail();renderSelfA();renderDefer();renderReport();renderHist();renderDuty();onWhoMonthChange();
+  renderCustomers();renderDetail();renderSelfA();renderDefer();renderReport();renderHist();renderDuty();onWhoMonthChange();syncKGI();
 }
 
 /* ====== 動作 ====== */
