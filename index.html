@@ -343,8 +343,9 @@ async function loadKGI(){
   await Promise.all(Object.keys(KGI_SYNC).map(async who=>{try{
     const r=await fetch(KGI_SYNC[who].replace('src.json','db.json'),{cache:'no-store'});const j=r.ok?await r.json():null;const o={};
     (j&&j.md?Object.values(j.md):[]).filter(Boolean).forEach(x=>{const m=String(x.m);o[m]=o[m]||{K:0,F:0};if(x.d==='out')o[m].F+=Number(x.f)||0;else o[m].K+=Number(x.f)||0;});
-    DB.kgi[who]=o;}catch(e){}}));
+    DB.kgi[who]=o;DB.kgiTax=DB.kgiTax||{};DB.kgiTax[who]={def:(j&&j.cfg&&j.cfg.tax!=null)?Number(j.cfg.tax):null,m:(j&&j.taxm)||{}};}catch(e){}}));
 }
+function taxOf(who,month){const t=(DB.kgiTax||{})[who];if(t){const v=t.m[String(month)];if(v!=null&&isFinite(Number(v)))return Number(v);if(t.def!=null&&isFinite(t.def))return t.def;}return DB.tax;}
 function kgiOf(who,month){const o=((DB.kgi||{})[who]||{})[String(month)];return o?(o.K+o.F):0;}
 
 /* ====== 資料狀態 ====== */
@@ -404,7 +405,7 @@ function renderCalc(){
   $('k_pay2').textContent='② '+who+' 轉付 '+p.c組別;
   $('k_net3').textContent='③ '+who+' 淨留存';
   $('o_a').textContent=fmt(a);$('o_b').textContent=fmt(b);$('o_c').textContent=fmt(c);
-  const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a,b,c,tax:DB.tax,disc,deferred:def,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
+  const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a,b,c,tax:taxOf(who,month),disc,deferred:def,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
   $('o_d').textContent=fmt(r.d);$('o_duty').textContent=fmt(r.duty);$('o_total').textContent=fmt(r.total);
   $('o_e').textContent=fmt(r.e);$('o_rate').textContent=pct(r.rate);$('o_aftertax').textContent=fmt(r.afterTax);
   const selfLab=who+'自扛（特別組不抵扣）';
@@ -421,7 +422,7 @@ function renderCalc(){
   $('row_kgi').style.display=r.kgi?'flex':'none';$('o_kgi').textContent=fmt(r.kgi);$('row_kgs').style.display=r.kgi?'flex':'none';$('o_kgs').textContent=fmt(r.kgShare);
   $('o_pay1').textContent=fmt(r.pay1);$('o_pay2').textContent=fmt(r.pay2);$('o_net3').textContent=fmt(r.net3);
   const adv=$('advice');adv.className='msg '+(r.warn?'err':'ok');adv.textContent=r.advice;
-  window.__last={who,month,a,b,c,r,bLab:p.b組別,cLab:p.c組別,disc,tax:DB.tax,model:DB.model,modelLabels:Object.fromEntries(MLAB),modelLab:((MLAB.find(x=>x[0]===DB.model)||['',DB.model])[1])};
+  window.__last={who,month,a,b,c,r,bLab:p.b組別,cLab:p.c組別,disc,tax:taxOf(who,month),model:DB.model,modelLabels:Object.fromEntries(MLAB),modelLab:((MLAB.find(x=>x[0]===DB.model)||['',DB.model])[1])};
 }
 function onWhoMonthChange(){
   const who=$('c_who').value, month=$('c_month').value;const mp=monthParam(who,month);
@@ -615,7 +616,7 @@ function renderReport(){
     months.forEach(month=>{
       const b=agg(month,p.b組別,who),c=agg(month,p.c組別,who);const mp=monthParam(who,month);
       if(b===0&&c===0&&mp.手收a===0)return;
-      const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a:mp.手收a,b,c,tax:DB.tax,disc:mp.折扣,deferred:mp.遞延,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
+      const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a:mp.手收a,b,c,tax:taxOf(who,month),disc:mp.折扣,deferred:mp.遞延,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
       const tr=document.createElement('tr');tr.innerHTML=`<td>${who}</td><td>${month}</td><td class="num">${fmt(mp.手收a)}</td><td class="num">${fmt(b)}</td><td class="num">${fmt(c)}</td><td class="num">${fmt(r.afterTax)}</td><td class="num">${fmt(r.net3)}</td>`;tb.appendChild(tr);
     });
   });
@@ -628,7 +629,7 @@ function renderHist(){
   Object.keys(DB.people).forEach(who=>{const p=DB.people[who];
     months.forEach(month=>{const b=agg(month,p.b組別,who),c=agg(month,p.c組別,who);const mp=monthParam(who,month);
       if(b===0&&c===0&&(mp.手收a||0)===0)return;
-      const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a:mp.手收a,b,c,tax:DB.tax,disc:mp.折扣,deferred:mp.遞延,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
+      const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a:mp.手收a,b,c,tax:taxOf(who,month),disc:mp.折扣,deferred:mp.遞延,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
       newTotal+=r.afterTax;});});
   $('ov_old').textContent=fmt(OLD.recTotal);
   $('ov_oldfee').textContent=fmt(OLD.feeTotal);
