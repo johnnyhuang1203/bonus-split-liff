@@ -339,14 +339,19 @@ function calc(inp){
 }
 /* 讀取兩隊凱銀合作手收（凱銀介紹＋介紹給凱銀），只讀 */
 async function loadKGI(){
-  DB.kgi=DB.kgi||{};
-  await Promise.all(Object.keys(KGI_SYNC).map(async who=>{try{
-    const r=await fetch(KGI_SYNC[who].replace('src.json','db.json'),{cache:'no-store'});const j=r.ok?await r.json():null;const o={};
-    (j&&j.md?Object.values(j.md):[]).filter(Boolean).forEach(x=>{const m=String(x.m);o[m]=o[m]||{K:0,F:0};if(x.d==='out')o[m].F+=Number(x.f)||0;else o[m].K+=Number(x.f)||0;});
-    DB.kgi[who]=o;DB.kgiTax=DB.kgiTax||{};DB.kgiTax[who]={def:(j&&j.cfg&&j.cfg.tax!=null)?Number(j.cfg.tax):null,m:(j&&j.taxm)||{}};}catch(e){}}));
+  DB.kgi={};DB.kgiTax={};
+  const urlsOf=who=>[].concat(KGI_SYNC[who]);
+  await Promise.all(Object.keys(KGI_SYNC).map(async who=>{DB.kgi[who]={};const us=urlsOf(who);
+    await Promise.all(us.map(async(u,idx)=>{try{
+      const r=await fetch(u.replace('src.json','db.json'),{cache:'no-store'});const j=r.ok?await r.json():null;const o={};
+      (j&&j.md?Object.values(j.md):[]).filter(Boolean).forEach(x=>{const m=String(x.m);o[m]=o[m]||{K:0,F:0};if(x.d==='out')o[m].F+=Number(x.f)||0;else o[m].K+=Number(x.f)||0;});
+      DB.kgi[who][u]=o;
+      if(idx===0)DB.kgiTax[who]={def:(j&&j.cfg&&j.cfg.tax!=null)?Number(j.cfg.tax):null,m:(j&&j.taxm)||{}};
+    }catch(e){}}));}));
 }
 function taxOf(who,month){const t=(DB.kgiTax||{})[who];if(t){const v=t.m[String(month)];if(v!=null&&isFinite(Number(v)))return Number(v);if(t.def!=null&&isFinite(t.def))return t.def;}return DB.tax;}
-function kgiOf(who,month){const o=((DB.kgi||{})[who]||{})[String(month)];return o?(o.K+o.F):0;}
+function kgiOf(who,month,skip){const t=(DB.kgi||{})[who]||{};let s=0;Object.keys(t).forEach(u=>{if(u===skip)return;const o=t[u][String(month)];if(o)s+=o.K+o.F;});return s;}
+function kgiMonths(who){const t=(DB.kgi||{})[who]||{},ms=new Set();Object.values(t).forEach(o=>Object.keys(o).forEach(m=>ms.add(m)));return [...ms];}
 
 /* ====== 資料狀態 ====== */
 let DB={gz:[],md:[],people:{},monthParams:[],tax:0.2,model:'auto',raw:null};
@@ -642,15 +647,20 @@ function renderHist(){
   OLD.byWho.forEach(([w,n,f,rec])=>{wb.insertAdjacentHTML('beforeend',`<tr><td>${w}</td><td class="num">${n}</td><td class="num">${fmt(f)}</td><td class="num">${fmt(rec)}</td></tr>`);});
 }
 /* ====== 凱銀合作分潤：把各理專每月總手收（a＋b＋c）推到 TEAM 資料庫，只推總數 ====== */
-const KGI_SYNC={'書敏':'https://kgi-team1-default-rtdb.firebaseio.com/src.json','夙君':'https://kgi-team2-default-rtdb.firebaseio.com/src.json'};
+const KGI_SYNC={'書敏':['https://kgi-team1-default-rtdb.firebaseio.com/src.json','https://kgi-tc-default-rtdb.firebaseio.com/src.json'],'夙君':['https://kgi-team2-default-rtdb.firebaseio.com/src.json']};
 let _kgiT=null;const _kgiLast={};
 function syncKGI(){
   if(!DB.raw)return;clearTimeout(_kgiT);
   _kgiT=setTimeout(()=>{Object.keys(KGI_SYNC).forEach(who=>{const p=DB.people[who];if(!p)return;
-    const ms=[...new Set(DB.md.filter(m=>m.掛單人===who).map(m=>String(m.月份)).concat(DB.monthParams.filter(x=>x.掛單人===who).map(x=>String(x.月份))))].filter(m=>m>='202608').sort();
-    const months={};ms.forEach(m=>{const mp=monthParam(who,m);const _d=(p.責任額!=null&&p.責任額!==''&&!isNaN(Number(p.責任額)))?Number(p.責任額):p.月薪*p.月數/12*p.倍數;months[m]={t:Math.round((Number(mp.手收a)||0)+agg(m,p.b組別,who)+agg(m,p.c組別,who)),disc:Number(mp.折扣)||0,def:Number(mp.遞延)||0,d:Math.round(_d)};});
-    const key=JSON.stringify(months);if(_kgiLast[who]===key)return;
-    fetch(KGI_SYNC[who],{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({months,at:Date.now()})}).then(r=>{if(r.ok)_kgiLast[who]=key;}).catch(()=>{});
+    const _d=(p.責任額!=null&&p.責任額!==''&&!isNaN(Number(p.責任額)))?Number(p.責任額):p.月薪*p.月數/12*p.倍數;
+    const base=[...new Set(DB.md.filter(m=>m.掛單人===who).map(m=>String(m.月份)).concat(DB.monthParams.filter(x=>x.掛單人===who).map(x=>String(x.月份))).concat(kgiMonths(who)))].filter(m=>m>='202608').sort();
+    const xd=(DB.kgiTax&&DB.kgiTax[who]&&DB.kgiTax[who].def!=null)?DB.kgiTax[who].def:DB.tax;
+    [].concat(KGI_SYNC[who]).forEach(u=>{
+      // 主程式手收＋同一位理專其他合作組的手收（合併級距用），只推總數
+      const months={};base.forEach(m=>{const mp=monthParam(who,m);months[m]={t:Math.round((Number(mp.手收a)||0)+agg(m,p.b組別,who)+agg(m,p.c組別,who)+kgiOf(who,m,u)),disc:Number(mp.折扣)||0,def:Number(mp.遞延)||0,d:Math.round(_d),x:taxOf(who,m)};});
+      const key=JSON.stringify(months)+xd;if(_kgiLast[u]===key)return;
+      fetch(u,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({months,xd,at:Date.now()})}).then(r=>{if(r.ok)_kgiLast[u]=key;}).catch(()=>{});
+    });
   });},800);
 }
 function renderAll(){
