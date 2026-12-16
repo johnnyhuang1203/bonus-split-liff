@@ -153,8 +153,15 @@
     <div class="card">
       <h2><span class="dot"></span>新增手收</h2>
       <div class="field"><label>客戶</label><select id="a_cust"></select></div>
-      <div style="font-size:12px;color:var(--sage-deep);background:var(--sage-tint);border-radius:8px;padding:6px 9px;margin:-4px 0 8px">💡 選最上面的<b>「夙君／書敏（自己手收 a）」</b>＝累加到自己手收 a（不記入客戶明細）</div>
+      <div style="font-size:12px;color:var(--sage-deep);background:var(--sage-tint);border-radius:8px;padding:6px 9px;margin:-4px 0 8px">💡 選最上面的<b>「夙君／書敏（自己手收 a）」</b>＝寫入自己手收 a，可選「累加」或「直接改成此數」（不記入客戶明細）</div>
       <div id="a_attr" style="font-size:12.5px;color:var(--ink-soft);margin:-2px 0 10px"></div>
+      <div id="a_mode" style="display:none;margin:-2px 0 10px">
+        <div style="display:flex;gap:8px">
+          <label style="flex:1;display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:13.5px;cursor:pointer;justify-content:flex-start;white-space:nowrap;margin:0;color:var(--ink);font-weight:600"><input style="width:auto;height:auto;margin:0;flex:none;padding:0;box-shadow:none" type="radio" name="a_mode" value="add" checked> ➕ 累加</label>
+          <label style="flex:1;display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);font-size:13.5px;cursor:pointer;justify-content:flex-start;white-space:nowrap;margin:0;color:var(--ink);font-weight:600"><input style="width:auto;height:auto;margin:0;flex:none;padding:0;box-shadow:none" type="radio" name="a_mode" value="set"> ✏️ 直接改成此數</label>
+        </div>
+        <div id="a_preview" style="font-size:12.5px;color:var(--ink-soft);margin-top:6px"></div>
+      </div>
       <div class="grid2">
         <div class="field"><label>計獎月份 <span class="hint">如 202609</span></label><input type="text" id="a_month" inputmode="numeric"></div>
         <div class="field"><label>手收（元）</label><input type="number" id="a_fee" inputmode="numeric"></div>
@@ -462,7 +469,7 @@ function renderCustomers(){
   rows.forEach(({c,sum})=>{const tr=document.createElement('tr');tr.innerHTML=`<td>${c.姓名}</td><td>${c.組別}</td><td>${c.掛單人}</td><td class="num">${fmt(sum)}</td><td class="num">${(sum/totCust*100).toFixed(1)}%</td>`;tb.appendChild(tr);});
   const trT=document.createElement('tr');trT.style.cssText='font-weight:700;background:rgba(124,144,112,.08)';trT.innerHTML=`<td>合計</td><td></td><td></td><td class="num">${fmt(totCust)}</td><td class="num">100%</td>`;tb.appendChild(trT);
   // customer dropdown for add-手收
-  const selfOpts=Object.keys(DB.people).map(w=>({v:'__A_'+w+'__',t:w+'（累加到自己手收 a）'}));
+  const selfOpts=Object.keys(DB.people).map(w=>({v:'__A_'+w+'__',t:w+'（自己手收 a）'}));
   const custOpts=[{v:'',t:'— 請選擇客戶 —'}].concat(selfOpts).concat(DB.gz.map(c=>({v:c.姓名,t:c.姓名+'（'+c.組別+'）'})));
   const prevCust=$('a_cust').value;const keep=custOpts.some(o=>o.v===prevCust)?prevCust:'';
   fillSelect($('a_cust'),custOpts,keep);
@@ -471,11 +478,23 @@ function renderCustomers(){
 function selfWho(v){return (v&&v.indexOf('__A_')===0)?v.slice(4,-2):null;}
 function onCustChange(){
   const val=$('a_cust').value;const sw=selfWho(val);const el=$('a_attr');
-  if(!val){el.textContent='';el.style.cssText='font-size:12.5px;margin:-2px 0 10px;color:var(--ink-soft)';return;}
-  if(sw){el.textContent='➕ 累加到 '+sw+' 的「自己手收 a」（直接加進當月 a 欄位，不記入客戶明細）';el.style.cssText='font-size:13px;margin:-2px 0 10px;font-weight:700;color:var(--plum);background:var(--plum-tint);border:1px solid var(--plum);border-radius:8px;padding:7px 10px';return;}
+  if(!val){$('a_mode').style.display='none';$('a_submit').textContent='寫入明細';el.textContent='';el.style.cssText='font-size:12.5px;margin:-2px 0 10px;color:var(--ink-soft)';return;}
+  $('a_mode').style.display=sw?'':'none';
+  if(sw){el.textContent='寫入 '+sw+' 的「自己手收 a」（不記入客戶明細）';el.style.cssText='font-size:13px;margin:-2px 0 8px;font-weight:700;color:var(--plum);background:var(--plum-tint);border:1px solid var(--plum);border-radius:8px;padding:7px 10px';updSelfPreview();return;}
+  $('a_submit').textContent='寫入明細';
   const c=DB.gz.find(x=>x.姓名===val);
   el.style.cssText='font-size:12.5px;margin:-2px 0 10px;color:var(--ink-soft)';
   el.textContent=c?('→ 組別：'+c.組別+'　掛單人：'+c.掛單人+'　（會算進 '+c.掛單人+' 的 '+(c.組別.indexOf('特別組')>=0?'c':'b')+'）'):'';
+}
+function selfMode(){const r=document.querySelector('input[name="a_mode"]:checked');return r?r.value:'add';}
+function updSelfPreview(){
+  const sw=selfWho($('a_cust').value);if(!sw)return;
+  const month=$('a_month').value.trim(),fee=parseFloat($('a_fee').value)||0,mode=selfMode();
+  $('a_submit').textContent=mode==='set'?'改成這個金額':'累加到自己手收 a';
+  const pv=$('a_preview');if(!/^\d{6}$/.test(month)){pv.textContent='請輸入計獎月份（如 202612）';return;}
+  const cur=Number(monthParam(sw,month).手收a)||0;
+  const after=mode==='set'?fee:cur+fee;
+  pv.innerHTML=sw+' '+month+' 目前 a＝<b>'+fmt(cur)+'</b>'+(fee?'　→ 寫入後＝<b style="color:var(--plum)">'+fmt(after)+'</b>':'');
 }
 function renderDetail(){
   $('detail_count').textContent=DB.md.length+' 筆';
@@ -681,10 +700,11 @@ async function doAddDetail(){
   if(!month||!fee){m.className='msg err';m.textContent='請填月份與手收金額';return;}
   const sw=selfWho(val);
   if(sw){
-    m.className='msg';m.textContent='累加中…';
-    const res=await writeBlob(d=>{d.mp=d.mp||[];let e=d.mp.find(p=>p.w===sw&&String(p.m)===String(month));if(e){e.a=(Number(e.a)||0)+fee;}else{d.mp.push({w:sw,m:String(month),a:fee,disc:(sw==='夙君'?0.1:0),def:0});}});
-    if(res.ok){const cur=monthParam(sw,month).手收a;m.className='msg ok';m.textContent='✅ 已累加到 '+sw+' 自己手收 a：'+month+' ＋'+fmt(fee)+'（目前 a＝'+fmt(cur)+'）';$('a_fee').value='';renderAll();$('a_cust').value='';onCustChange();}
-    else{m.className='msg err';m.textContent='✗ 累加失敗：'+res.error;}
+    const setMode=selfMode()==='set';
+    m.className='msg';m.textContent=setMode?'更新中…':'累加中…';
+    const res=await writeBlob(d=>{d.mp=d.mp||[];let e=d.mp.find(p=>p.w===sw&&String(p.m)===String(month));if(e){e.a=setMode?fee:(Number(e.a)||0)+fee;}else{d.mp.push({w:sw,m:String(month),a:fee,disc:(sw==='夙君'?0.1:0),def:0});}});
+    if(res.ok){const cur=monthParam(sw,month).手收a;m.className='msg ok';m.textContent=setMode?('✅ 已將 '+sw+' '+month+' 自己手收 a 改成 '+fmt(cur)):('✅ 已累加到 '+sw+' 自己手收 a：'+month+' ＋'+fmt(fee)+'（目前 a＝'+fmt(cur)+'）');$('a_fee').value='';renderAll();$('a_cust').value='';const r=document.querySelector('input[name="a_mode"][value="add"]');if(r)r.checked=true;onCustChange();}
+    else{m.className='msg err';m.textContent='✗ 寫入失敗：'+res.error;}
     return;
   }
   const cust=DB.gz.find(x=>x.姓名===val);
@@ -735,6 +755,7 @@ $('e_save').addEventListener('click',saveEdit);
 $('e_cancel').addEventListener('click',closeEdit);
 $('e_del').addEventListener('click',delDetail);
 $('sa_save').addEventListener('click',saveSelfA);
+['a_month','a_fee'].forEach(id=>$(id).addEventListener('input',updSelfPreview));document.querySelectorAll('input[name="a_mode"]').forEach(r=>r.addEventListener('change',updSelfPreview));
 $('sa_cancel').addEventListener('click',closeSelfA);
 $('sa_del').addEventListener('click',delSelfA);
 $('df_submit').addEventListener('click',doAddDefer);
