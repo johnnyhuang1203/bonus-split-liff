@@ -86,6 +86,11 @@
         <div class="field"><label>獎勵折扣</label><input type="number" id="c_disc" step="0.01" inputmode="decimal"></div>
         <div class="field"><label>前期遞延</label><input type="number" id="c_def" inputmode="numeric"></div>
       </div>
+      <div class="field" style="margin-top:6px"><label>本月獎金稅率 % <span class="hint" id="c_tax_hint"></span></label>
+        <div style="display:flex;gap:8px;align-items:center"><input type="number" id="c_tax" min="20" max="40" step="1" inputmode="decimal" style="flex:1 1 0;min-width:0;width:auto">
+        <button type="button" class="btn" id="c_tax_save" style="flex:none;width:auto;margin:0;padding:10px 14px;font-size:13.5px">儲存稅率</button>
+        <button type="button" class="btn ghost" id="c_tax_reset" style="flex:none;width:auto;margin:0;padding:10px 12px;font-size:13px;display:none">還原預設</button></div></div>
+      <div class="msg" id="c_tax_msg" style="display:none"></div>
       <div style="font-size:11.5px;color:var(--ink-soft);margin-top:2px">手收 b／c 由「明細」當月自動加總，改上面 a／折扣／遞延可即時試算；按下方可存回本月參數。</div>
       <button class="btn ghost" id="c_save" style="margin-top:10px">儲存本月參數（a／折扣／遞延）</button>
       <div class="msg" id="c_msg" style="display:none"></div>
@@ -417,7 +422,8 @@ function renderCalc(){
   $('k_pay2').textContent='② '+who+' 轉付 '+p.c組別;
   $('k_net3').textContent='③ '+who+' 淨留存';
   $('o_a').textContent=fmt(a);$('o_b').textContent=fmt(b);$('o_c').textContent=fmt(c);
-  const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a,b,c,tax:taxOf(who,month),disc,deferred:def,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
+  const _ti=parseFloat($('c_tax').value);const tx=(isFinite(_ti)&&_ti>=0&&_ti<=100)?_ti/100:taxOf(who,month);
+  const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a,b,c,tax:tx,disc,deferred:def,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
   $('o_d').textContent=fmt(r.d);$('o_duty').textContent=fmt(r.duty);$('o_total').textContent=fmt(r.total);
   $('o_e').textContent=fmt(r.e);$('o_rate').textContent=pct(r.rate);$('o_aftertax').textContent=fmt(r.afterTax);
   const selfLab=who+'自扛（特別組不抵扣）';
@@ -434,11 +440,26 @@ function renderCalc(){
   $('row_kgi').style.display=r.kgi?'flex':'none';$('o_kgi').textContent=fmt(r.kgi);$('row_kgs').style.display=r.kgi?'flex':'none';$('o_kgs').textContent=fmt(r.kgShare);
   $('o_pay1').textContent=fmt(r.pay1);$('o_pay2').textContent=fmt(r.pay2);$('o_net3').textContent=fmt(r.net3);
   const adv=$('advice');adv.className='msg '+(r.warn?'err':'ok');adv.textContent=r.advice;
-  window.__last={who,month,a,b,c,r,bLab:p.b組別,cLab:p.c組別,disc,tax:taxOf(who,month),model:DB.model,modelLabels:Object.fromEntries(MLAB),modelLab:((MLAB.find(x=>x[0]===DB.model)||['',DB.model])[1])};
+  window.__last={who,month,a,b,c,r,bLab:p.b組別,cLab:p.c組別,disc,tax:tx,model:DB.model,modelLabels:Object.fromEntries(MLAB),modelLab:((MLAB.find(x=>x[0]===DB.model)||['',DB.model])[1])};
+}
+async function saveMonthTax(reset){
+  const who=$('c_who').value,m=$('c_month').value,em=$('c_tax_msg');em.style.display='block';
+  const u0=KGI_SYNC[who]?[].concat(KGI_SYNC[who])[0]:null;
+  if(!u0){em.className='msg err';em.textContent='此對象沒有連動的分潤程式，無法儲存稅率';return;}
+  let v=null;if(!reset){v=parseFloat($('c_tax').value);if(!isFinite(v)||v<20||v>40){em.className='msg err';em.textContent='稅率請填 20～40';return;}v=Math.round(v*100)/10000;}
+  em.className='msg';em.textContent='儲存中…';
+  try{const base=u0.replace('src.json','db/taxm');
+    const r=reset?await fetch(base+'/'+m+'.json',{method:'DELETE'}):await fetch(base+'.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({[m]:v})});
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    DB.kgiTax=DB.kgiTax||{};DB.kgiTax[who]=DB.kgiTax[who]||{def:null,m:{}};DB.kgiTax[who].m=DB.kgiTax[who].m||{};if(reset)delete DB.kgiTax[who].m[m];else DB.kgiTax[who].m[m]=v;
+    onWhoMonthChange();syncKGI();em.className='msg ok';em.textContent=reset?('✅ '+who+' '+m+' 已還原預設稅率 '+pct(taxOf(who,m))):('✅ '+who+' '+m+' 獎金稅率已設為 '+pct(v)+'（分潤程式同步更新）');
+  }catch(e){em.className='msg err';em.textContent='✗ 儲存失敗：'+e.message;}
 }
 function onWhoMonthChange(){
   const who=$('c_who').value, month=$('c_month').value;const mp=monthParam(who,month);
   $('c_a').value=mp.手收a;$('c_disc').value=mp.折扣;$('c_def').value=mp.遞延;
+  if(who&&month){$('c_tax').value=+(taxOf(who,month)*100).toFixed(2);const t=(DB.kgiTax||{})[who],own=!!(t&&t.m&&t.m[String(month)]!=null&&isFinite(Number(t.m[String(month)])));
+    $('c_tax_hint').textContent=own?'（本月自訂）':('（預設 '+pct((t&&t.def!=null)?t.def:DB.tax)+'）');$('c_tax_reset').style.display=own?'':'none';}
   renderCalc();
 }
 function renderDuty(){
@@ -743,6 +764,7 @@ $('c_who').addEventListener('change',onWhoMonthChange);
 $('c_month').addEventListener('change',onWhoMonthChange);
 ['c_a','c_disc','c_def'].forEach(id=>$(id).addEventListener('input',renderCalc));
 $('c_save').addEventListener('click',doSaveMonthParam);
+$('c_tax').addEventListener('input',renderCalc);$('c_tax_save').addEventListener('click',()=>saveMonthTax(false));$('c_tax_reset').addEventListener('click',()=>saveMonthTax(true));
 $('duty_save').addEventListener('click',doSaveDuty);
 $('duty_toggle').addEventListener('click',()=>{const b=$('duty_body');const open=(b.style.display==='none');b.style.display=open?'block':'none';$('duty_arrow').textContent=open?'▾':'▸';});
 $('model_sel').addEventListener('change',async()=>{const val=$('model_sel').value;DB.model=val;renderCalc();const res=await writeBlob(d=>{d.model=val;});if(res.ok){renderAll();}else{renderReport();}});
