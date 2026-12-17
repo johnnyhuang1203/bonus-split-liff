@@ -376,7 +376,7 @@ function loadData(s){
   DB.model=s.model||'auto';
 }
 function agg(month,grp,who){return DB.md.filter(m=>m.月份===month&&m.組別===grp&&m.掛單人===who).reduce((s,m)=>s+m.手收,0);}
-function monthParam(who,month){return DB.monthParams.find(p=>p.掛單人===who&&p.月份===month)||{手收a:0,折扣:(who==='夙君'?0.1:0),遞延:0};}
+function monthParam(who,month){return DB.monthParams.find(p=>p.掛單人===who&&p.月份===month)||{手收a:0,折扣:0,遞延:0};}
 function allMonths(){return [...new Set(DB.md.map(m=>m.月份))].sort();}
 function curYM(){const d=new Date();return String(d.getFullYear())+String(d.getMonth()+1).padStart(2,'0');}
 
@@ -598,7 +598,7 @@ async function saveSelfA(){
   const val=parseFloat($('sa_val').value)||0;const em=$('sa_msg');em.style.display='block';
   if(val<=0){em.className='msg err';em.textContent='金額需大於 0（若要移除請按刪除）';return;}
   em.className='msg';em.textContent='儲存中…';const w=saW,mo=saM;
-  const res=await writeBlob(d=>{d.mp=d.mp||[];let e=d.mp.find(p=>p.w===w&&String(p.m)===mo);if(e){e.a=val;}else{d.mp.push({w:w,m:mo,a:val,disc:(w==='夙君'?0.1:0),def:0});}});
+  const res=await writeBlob(d=>{d.mp=d.mp||[];let e=d.mp.find(p=>p.w===w&&String(p.m)===mo);if(e){e.a=val;}else{d.mp.push({w:w,m:mo,a:val,disc:0,def:0});}});
   if(res.ok){em.className='msg ok';em.textContent='✅ 已更新 '+w+' '+mo+' 自己手收 a＝'+fmt(val);closeSelfA();renderAll();}
   else{em.className='msg err';em.textContent='✗ 儲存失敗：'+res.error;}
 }
@@ -723,7 +723,7 @@ async function doAddDetail(){
   if(sw){
     const setMode=selfMode()==='set';
     m.className='msg';m.textContent=setMode?'更新中…':'累加中…';
-    const res=await writeBlob(d=>{d.mp=d.mp||[];let e=d.mp.find(p=>p.w===sw&&String(p.m)===String(month));if(e){e.a=setMode?fee:(Number(e.a)||0)+fee;}else{d.mp.push({w:sw,m:String(month),a:fee,disc:(sw==='夙君'?0.1:0),def:0});}});
+    const res=await writeBlob(d=>{d.mp=d.mp||[];let e=d.mp.find(p=>p.w===sw&&String(p.m)===String(month));if(e){e.a=setMode?fee:(Number(e.a)||0)+fee;}else{d.mp.push({w:sw,m:String(month),a:fee,disc:0,def:0});}});
     if(res.ok){const cur=monthParam(sw,month).手收a;m.className='msg ok';m.textContent=setMode?('✅ 已將 '+sw+' '+month+' 自己手收 a 改成 '+fmt(cur)):('✅ 已累加到 '+sw+' 自己手收 a：'+month+' ＋'+fmt(fee)+'（目前 a＝'+fmt(cur)+'）');$('a_fee').value='';renderAll();$('a_cust').value='';const r=document.querySelector('input[name="a_mode"][value="add"]');if(r)r.checked=true;onCustChange();}
     else{m.className='msg err';m.textContent='✗ 寫入失敗：'+res.error;}
     return;
