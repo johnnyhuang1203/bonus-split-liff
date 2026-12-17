@@ -118,6 +118,8 @@
       <div class="rline"><span class="k">總手收</span><span class="v" id="o_total"></span></div>
       <div class="rline"><span class="k">淨收入 e</span><span class="v" id="o_e"></span></div>
       <div class="rline"><span class="k">落點式比例</span><span class="v"><span class="pill" id="o_rate"></span></span></div>
+      <div class="rline"><span class="k"><b>總獎金（稅前）</b><span style="font-size:11px;color:var(--ink-soft)">　可對公司系統</span></span><span class="v" style="font-weight:800;color:var(--plum)" id="o_pretax"></span></div>
+      <div class="rline"><span class="k">獎金稅率</span><span class="v" id="o_taxr"></span></div>
       <div class="hl"><div class="cap">總獎金（稅後）</div><div class="amt" id="o_aftertax"></div></div>
     </div>
     <div class="card">
@@ -426,6 +428,7 @@ function renderCalc(){
   const r=calc({salary:p.月薪,months:p.月數,mult:p.倍數,a,b,c,tax:tx,disc,deferred:def,duty0:p.責任額,model:DB.model,who:who,kgi:kgiOf(who,month)});
   $('o_d').textContent=fmt(r.d);$('o_duty').textContent=fmt(r.duty);$('o_total').textContent=fmt(r.total);
   $('o_e').textContent=fmt(r.e);$('o_rate').textContent=pct(r.rate);$('o_aftertax').textContent=fmt(r.afterTax);
+  r.preTax=Math.max(0,r.e*r.rate)*(1-disc);$('o_pretax').textContent=fmt(r.preTax);$('o_taxr').textContent=pct(tx);
   const selfLab=who+'自扛（特別組不抵扣）';
   const MLAB=[['self',selfLab],['auto','綜合（原建議）'],['ratio','比例分攤'],['shapley','Shapley 公平值'],['dutyshared','責任額由 b／c 分攤']];
   $('model_note').textContent='・比例：按手收比例分。・Shapley：合作賽局公平值。・責任額由b/c分攤：現行缺口比例分攤。・'+who+'自扛：責任額由'+who+'自己與'+who+'託管客戶一起扛，只有特別組 c 不被抵扣（特別組全額計算）。・綜合：系統原本的折衷建議。';
@@ -809,7 +812,8 @@ function buildMessagePlain(mk){const L=window.__last;if(!L)return'';const r=L.r;
     `${L.who}　${L.month}`,
     `────────────`,
     `總手收　${fmt(r.total)}（落點 ${pct(r.rate)}）`,
-    `稅後總獎金　${fmt(r.afterTax)}`,
+    `稅前總獎金　${fmt(r.preTax)}`,
+    `稅後總獎金　${fmt(r.afterTax)}（稅率 ${pct(L.tax)}）`,
     ...(r.kgi?[`（含凱銀合作 ${fmt(r.kgi)}，該區塊稅後 ${fmt(r.kgShare)}）`]:[]),
     ``,
     `分配　採用模型：${M.lab}`,
@@ -844,6 +848,7 @@ function buildMessageCalc(mk){const L=window.__last;if(!L)return'';const r=L.r;c
     `　淨業績 ＝ 總手收 − 責任額`,
     `　　＝ ${fmt(r.total)} − ${fmt(r.duty)} ＝ ${fmt(r.e)}`,
     `　落點比例　${pct(r.rate)}（依淨業績級距）`,
+    `　稅前總獎金 ＝ 淨業績 × ${pct(r.rate)}`+(L.disc>0?` × (1−折扣${pct(L.disc)})`:'')+` ＝ ${fmt(r.preTax)}`,
     `　稅後總獎金 ＝ ${taxExpr}`,
     `　　＝ ${fmt(r.afterTax)}`,
     ...(r.kgi?[`　凱銀合作區塊 ＝ ${fmt(r.afterTax)} × ${fmt(r.kgi)} ÷ ${fmt(r.total)} ＝ ${fmt(r.kgShare)}`,`　其餘 ${fmt(r.base3)} 依下列模型分配`]:[]),
@@ -863,7 +868,7 @@ function buildMessageCompare(){const L=window.__last;if(!L)return'';const r=L.r;
   const out=[
     `📊 獎金分潤試算 · 各模型比較`,
     `${L.who}　${L.month}`,
-    `總手收 ${fmt(r.total)}（落點 ${pct(r.rate)}）／稅後總獎金 ${fmt(r.afterTax)}`,
+    `總手收 ${fmt(r.total)}（落點 ${pct(r.rate)}）／稅前 ${fmt(r.preTax)}／稅後總獎金 ${fmt(r.afterTax)}`,
     `────────────`,
     `每列：${L.who}自己／${L.bLab}／${L.cLab}`,
     ``
